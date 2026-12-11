@@ -75,24 +75,87 @@ func (p *Processor) ProcessStart(ctx context.Context, job *Job) error {
 	if err != nil {
 		return fmt.Errorf("invalid payload: %w", err)
 	}
-	err = p.ec2Client.StartInstance(ctx, payload.InstanceID)
-	return err
+	instance, err := p.instanceRepo.GetByID(ctx, payload.InstanceID)
+	if err != nil {
+		return fmt.Errorf("instance not found: %w", err)
+	}
+
+	if instance.Status != models.StatusStopped {
+		return errors.New("instance must be stopped to start")
+	}
+
+	// Start via EC2
+	if err := p.ec2Client.StartInstance(ctx, instance.AWSInstanceID); err != nil {
+		return fmt.Errorf("EC2 start failed: %w", err)
+	}
+
+	// Update status
+	if err := p.instanceRepo.UpdateStatus(ctx, instance.ID, models.StatusRunning); err != nil {
+		return fmt.Errorf("failed to update status: %w", err)
+	}
+	return job.SetResult(map[string]string{
+		"instance_id": instance.ID.String(),
+		"status":      string(models.StatusRunning),
+	})
 }
+
 func (p *Processor) ProcessStop(ctx context.Context, job *Job) error {
 	payload, err := job.ParseInstancePayload()
 	if err != nil {
 		return fmt.Errorf("invalid payload: %w", err)
 	}
-	err = p.ec2Client.StopInstance(ctx, payload.InstanceID)
-	return err
+
+	instance, err := p.instanceRepo.GetByID(ctx, payload.InstanceID)
+	if err != nil {
+		return fmt.Errorf("instance not found: %w", err)
+	}
+	if instance.Status != models.StatusRunning {
+		return errors.New("instance must be running to stop")
+	}
+
+	// Stop via EC2
+	if err := p.ec2Client.StopInstance(ctx, instance.AWSInstanceID); err != nil {
+		return fmt.Errorf("EC2 stop failed: %w", err)
+	}
+
+	// Update status
+	if err := p.instanceRepo.UpdateStatus(ctx, instance.ID, models.StatusStopped); err != nil {
+		return fmt.Errorf("failed to update status: %w", err)
+	}
+
+	return job.SetResult(map[string]string{
+		"instance_id": instance.ID.String(),
+		"status":      string(models.StatusStopped),
+	})
 }
 func (p *Processor) ProcessTerminate(ctx context.Context, job *Job) error {
 	payload, err := job.ParseInstancePayload()
 	if err != nil {
 		return fmt.Errorf("invalid payload: %w", err)
 	}
-	err = p.ec2Client.TerminateInstance(ctx, payload.InstanceID)
-	return err
+
+	instance, err := p.instanceRepo.GetByID(ctx, payload.InstanceID)
+	if err != nil {
+		return fmt.Errorf("instance not found: %w", err)
+	}
+
+	if instance.Status == models.StatusTerminated {
+		return errors.New("instance already terminated")
+	}
+	// Terminate via EC2
+	if err := p.ec2Client.TerminateInstance(ctx, instance.AWSInstanceID); err != nil {
+		return fmt.Errorf("EC2 terminate failed: %w", err)
+	}
+
+	// Update status
+	if err := p.instanceRepo.UpdateStatus(ctx, instance.ID, models.StatusTerminated); err != nil {
+		return fmt.Errorf("failed to update status: %w", err)
+	}
+
+	return job.SetResult(map[string]string{
+		"instance_id": instance.ID.String(),
+		"status":      string(models.StatusTerminated),
+	})
 }
 
 func CrateLaunchJob(name string, instanceType string) (*Job, error) {
