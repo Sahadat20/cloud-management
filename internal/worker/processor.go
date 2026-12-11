@@ -2,20 +2,24 @@ package worker
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/Sahadat20/cloud-management/internal/models"
+	"github.com/Sahadat20/cloud-management/internal/repository"
 	"github.com/Sahadat20/cloud-management/internal/service"
 	"github.com/google/uuid"
 )
 
 type Processor struct {
-	ec2Client service.MockEC2Client
+	instanceRepo repository.InstanceRepository
+	ec2Client    service.MockEC2Client
 }
 
-func NewProcessor(ec2Clint service.MockEC2Client) *Processor {
+func NewProcessor(instanceRepo repository.InstanceRepository, ec2Clint service.MockEC2Client) *Processor {
 	return &Processor{
-		ec2Client: ec2Clint,
+		instanceRepo: instanceRepo,
+		ec2Client:    ec2Clint,
 	}
 }
 
@@ -42,7 +46,23 @@ func (p *Processor) ProcessLaunch(ctx context.Context, job *Job) error {
 	if err != nil {
 		return fmt.Errorf("invalid payload: %w", err)
 	}
+	// validate instance type
+	if !models.IsValidInstanceType(payload.InstanceType) {
+		return errors.New("Instance type is invalid")
+	}
 	awsInstanceID, err := p.ec2Client.LaunchInstance(ctx, payload.InstanceType, payload.Name)
+
+	// create instance record on db
+	instance := models.Instance{
+		AWSInstanceID: awsInstanceID,
+		InstanceType:  payload.InstanceType,
+		Name:          payload.Name,
+		Status:        models.StatusRunning,
+	}
+	if err := p.instanceRepo.Create(ctx, &instance); err != nil {
+		return fmt.Errorf("failed to save instance: %w", err)
+	}
+
 	result := LaunchResult{
 		InstanceID:    uuid.New(),
 		AWSInstanceID: awsInstanceID,

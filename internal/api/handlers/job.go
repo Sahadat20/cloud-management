@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/Sahadat20/cloud-management/internal/api/response"
+	"github.com/Sahadat20/cloud-management/internal/models"
 	"github.com/Sahadat20/cloud-management/internal/worker"
 	"github.com/google/uuid"
 )
@@ -35,6 +36,19 @@ func (h *JobHandler) Launch(w http.ResponseWriter, r *http.Request) {
 		response.BadRequest(w, "Invalid JSON body")
 		return
 	}
+	if req.Name == "" {
+		response.BadRequest(w, "name is required")
+		return
+	}
+	if req.InstanceType == "" {
+		response.BadRequest(w, "instance_type is required")
+		return
+	}
+	if !models.IsValidInstanceType(req.InstanceType) {
+		response.BadRequest(w, "Invalid instance type. Allowed: t2.micro, t2.small, t2.medium, t3.small, t3.medium")
+		return
+	}
+
 	job, err := worker.CrateLaunchJob(req.Name, req.InstanceType)
 	if err != nil {
 		response.InternalError(w)
@@ -55,7 +69,7 @@ func (h *JobHandler) Hello(w http.ResponseWriter, r *http.Request) {
 
 func (h *JobHandler) Start(w http.ResponseWriter, r *http.Request) {
 	instanceID, err := uuid.Parse(r.PathValue("id"))
-
+	fmt.Println(instanceID)
 	job, err := worker.CreateStartJob(instanceID)
 	if err != nil {
 		response.InternalError(w)

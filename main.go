@@ -10,6 +10,7 @@ import (
 	"github.com/Sahadat20/cloud-management/internal/api"
 	"github.com/Sahadat20/cloud-management/internal/config"
 	"github.com/Sahadat20/cloud-management/internal/db"
+	"github.com/Sahadat20/cloud-management/internal/repository"
 	"github.com/Sahadat20/cloud-management/internal/service"
 	"github.com/Sahadat20/cloud-management/internal/worker"
 )
@@ -40,6 +41,9 @@ func main() {
 		log.Fatalf("Database health check failed: %v", err)
 	}
 	log.Println("Database health check passed")
+
+	// initialize repository
+	instanceRepo := repository.NewInstanceRepository(database.Pool)
 	// Initialize ec2 client
 	client := service.NewMockClient()
 
@@ -48,7 +52,7 @@ func main() {
 	workerCtx, workerCancel := context.WithCancel(context.Background())
 	defer workerCancel()
 	jobQueue := worker.NewJobQueue(100)
-	processor := worker.NewProcessor(*client)
+	processor := worker.NewProcessor(instanceRepo, *client)
 	workerPoll := worker.NewPool(5, jobQueue, processor.Process)
 
 	workerPoll.Start(workerCtx)
